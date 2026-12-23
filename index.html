@@ -123,7 +123,9 @@
           </select>
           <p class="error" id="interest-error" role="alert"></p>
         </div>
-        <button class="submit" type="submit">Submit intake</button>
+        <input id="ha-leave-blank" name="ha_leave_blank" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px" />
+        <p class="error" id="submit-error" role="alert"></p>
+        <button class="submit" id="submit-btn" type="submit">Submit intake</button>
         <p class="form-note">All fields required. No spam — this goes to Kaisaan.</p>
       </form>
     </section>
@@ -161,7 +163,8 @@
       var BOOKING_EMAIL = "kaisaanabdul@gmail.com";
       var BOOKING_SUBJECT = "1-on-1 Training Inquiry";
       var STORAGE_UNLOCK = "ha_unlocked";
-      var STORAGE_LEADS = "ha_leads";
+      var LEAD_ENDPOINT = "https://formsubmit.co/ajax/" + BOOKING_EMAIL;
+      var SEND_TIMEOUT_MS = 20000;
       var gate = document.getElementById("gate");
       var offer = document.getElementById("offer");
       var form = document.getElementById("intake-form");
@@ -187,12 +190,56 @@
         return {ok:ok,firstBad:firstBad};
       }
       Object.keys(fields).forEach(function(key){ var el=fields[key]; el.addEventListener("input",function(){ if(el.getAttribute("aria-invalid")==="true") validate(); }); el.addEventListener("change",function(){ if(el.getAttribute("aria-invalid")==="true") validate(); }); });
-      function readLeads(){ try { var raw=localStorage.getItem(STORAGE_LEADS); var parsed=raw?JSON.parse(raw):[]; return Array.isArray(parsed)?parsed:[]; } catch(e){ return []; } }
-      function saveLead(lead){ var leads=readLeads(); leads.push(lead); try { localStorage.setItem(STORAGE_LEADS, JSON.stringify(leads)); } catch(e){} }
-      function submitLead(payload){ saveLead(payload); console.log("Hybrid Arena lead", payload); return Promise.resolve({ok:true}); }
-      form.addEventListener("submit", function(e){ e.preventDefault(); var result=validate(); if(!result.ok){ if(result.firstBad) result.firstBad.focus(); return; }
-        var payload={ id:"ha_"+Date.now().toString(36), submittedAt:new Date().toISOString(), source:"hybrid-arena-landing", name:fields.name.value.trim(), email:fields.email.value.trim().toLowerCase(), age:Number(fields.age.value), goals:fields.goals.value.trim(), biggestHurdle:fields.hurdle.value.trim(), interestedIn:fields.interest.value };
-        submitLead(payload).then(function(){ unlock({focus:true}); toast.classList.add("show"); setTimeout(function(){ toast.classList.remove("show"); },2800); window.scrollTo({top:0,behavior:"smooth"}); });
+      var submitBtn = document.getElementById("submit-btn");
+      var submitError = document.getElementById("submit-error");
+      var honeypot = document.getElementById("ha-leave-blank");
+      var sending = false;
+      // Resolves only when FormSubmit confirms it accepted the application.
+      // It can answer HTTP 200 with success "false" (e.g. form not activated), so check the body.
+      function submitLead(lead){
+        var controller = new AbortController();
+        var timer = setTimeout(function(){ controller.abort(); }, SEND_TIMEOUT_MS);
+        return fetch(LEAD_ENDPOINT, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            _subject: "1-on-1 application: " + lead.name,
+            _template: "table",
+            _captcha: "false",
+            _honey: honeypot.value,
+            name: lead.name,
+            email: lead.email,
+            age: lead.age,
+            goals: lead.goals,
+            biggest_hurdle: lead.hurdle,
+            interested_in: lead.interest
+          })
+        }).then(function(res){
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          return res.json();
+        }).then(function(body){
+          if (String(body.success) !== "true") throw new Error(body.message || "Not accepted");
+        }).finally(function(){ clearTimeout(timer); });
+      }
+      function clearSubmitError(){ submitError.textContent = ""; submitError.classList.remove("show"); }
+      // Keeps the answers in the form and offers the same application as a pre-filled email.
+      function showSubmitError(lead){
+        var body = ["Name: " + lead.name, "Email: " + lead.email, "Age: " + lead.age, "Goals: " + lead.goals, "Biggest hurdle: " + lead.hurdle, "Interested in: " + lead.interest].join("\r\n");
+        var link = document.createElement("a");
+        link.href = "mailto:" + BOOKING_EMAIL + "?subject=" + encodeURIComponent("1-on-1 application: " + lead.name) + "&body=" + encodeURIComponent(body);
+        link.textContent = "email your answers to Kaisaan";
+        link.style.color = "inherit";
+        submitError.textContent = "We couldn’t confirm your application was sent. Try again, or ";
+        submitError.appendChild(link);
+        submitError.appendChild(document.createTextNode("."));
+        submitError.classList.add("show");
+      }
+      function setSending(on){ sending = on; submitBtn.disabled = on; submitBtn.textContent = on ? "Sending…" : "Submit intake"; }
+      form.addEventListener("submit", function(e){ e.preventDefault(); if(sending) return; clearSubmitError(); var result=validate(); if(!result.ok){ if(result.firstBad) result.firstBad.focus(); return; }
+        var lead={ name:fields.name.value.trim(), email:fields.email.value.trim().toLowerCase(), age:Number(fields.age.value), goals:fields.goals.value.trim(), hurdle:fields.hurdle.value.trim(), interest:fields.interest.value };
+        setSending(true);
+        submitLead(lead).then(function(){ unlock({focus:true}); toast.classList.add("show"); setTimeout(function(){ toast.classList.remove("show"); },2800); window.scrollTo({top:0,behavior:"smooth"}); }, function(err){ console.error("Application not sent:", err); showSubmitError(lead); }).then(function(){ setSending(false); });
       });
     })();
   </script>
