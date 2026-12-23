@@ -23,7 +23,9 @@ Open `index.html` in a browser. No build step.
 
 - First visit shows only the form.
 - Valid submit unlocks training details and stores the unlock in `sessionStorage`.
-- Leads are saved to `localStorage` (`ha_leads`) and logged to the console.
+- Each application is emailed to `BOOKING_EMAIL` through [FormSubmit](https://formsubmit.co). Training details unlock only after FormSubmit confirms it accepted the application.
+- If sending fails, the answers stay in the form and the visitor can retry or send them as a pre-filled email.
+- FormSubmit needs a one-time activation (a link it emails) for each site address and each receiving email. If either changes, submit the form once and click the link.
 
 ## Booking email
 
